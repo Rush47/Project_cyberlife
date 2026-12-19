@@ -1,0 +1,41 @@
+{
+  "connected": true,
+  "version": "5.0.0-fortress-owasp2025",
+  "earthNetwork": "EARTH_BINELECTRIC_NETWORK_ACTIVE",
+  "subagentId": "linux-vm-rhythm-subagent",
+  "agentId": "linux_shadow_si_vm",
+  "hostShip": "Mitek_1",
+  "vmHost": "Linux_Shadow_SI_VM",
+  "sshTarget": "root@mitek-1.binary-hyperspace.internal:2222",
+  "mcpEndpoint": "ssh+mcp://mitek_1/omega_97/linux_shadow_si_vm",
+  "raidMirrorNode": "VM_Mitek_1_Mirror_RAID1",
+  "displayName": "Subagent Linux_Shadow_SI_VM @ Statek Mitek_1 · Shadow",
+  "workspaceName": "applet",
+  "engine": "A97-Omega-Relational-Resonance-V8",
+  "authority": "ROOT_ADMIN_FULL_INFRASTRUCTURE",
+  "tools": [
+    "project_list_files",
+    "project_read_file",
+    "project_search_code",
+    "project_write_file",
+    "project_run_command",
+    "project_system_action"
+  ],
+  "endpoints": {
+    "status": "/api/subagent/linux-vm/status",
+    "launch": "/api/subagent/linux-vm/launch",
+    "connect": "/api/subagent/linux-vm/connect",
+    "execute": "/api/subagent/linux-vm/execute",
+    "fortressStatus": "/api/fortress/v5/status",
+    "fortressSeal": "/api/fortress/v5/seal",
+    "localLockdown": "/api/security/local-lockdown"
+  },
+  "chatCommandPrefixes": [
+    "@linux_shadow_si_vm",
+    "@linux_vm",
+    "@shadow",
+    "@mitek_1",
+    "/subagent"
+  ],
+  "syncedAt": "2026-12-19T17:16:35.398Z"
+}

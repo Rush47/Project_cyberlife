@@ -1,0 +1,98 @@
+{
+  "protocolId": "ISO-97-SECURE-HCP97-V1",
+  "protocolName": "Protokół 97-SECURE (ISO-97 Secure · HCP-97)",
+  "status": "DEPLOYED_HARDENED",
+  "deployedInVm": true,
+  "deployedAt": "2026-12-08T20:54:41.502Z",
+  "radarCoreKey": "11122322111",
+  "stepQuantizationFuse": "1-1-1-2-2-3",
+  "integrityScore": 100,
+  "pqcProfile": {
+    "kem": "NIST FIPS 203 ML-KEM-1024 (Hybrid X25519+ML-KEM)",
+    "signaturePrimary": "NIST FIPS 204 ML-DSA-87",
+    "signatureFallback": "NIST FIPS 205 SLH-DSA-SHA2-256f",
+    "aeadCascade": "AES-256-GCM + ChaCha20-Poly1305 + HMAC-SHA-512 (OWASP ASVS)",
+    "zeroTrustStandard": "NIST SP 800-207 (Never Trust, Always Verify)",
+    "linuxKernelHardening": "Seccomp-BPF Syscall Whitelist + eBPF LSM Integrity + RAID-1 [UU]"
+  },
+  "cppSourcePath": "linux_shadow_si_vm/protocol_97_secure/iso97_secure_hcp97.cpp",
+  "databaseMirrorPath": "data/protocol_97_secure.json",
+  "lastDeckState": {
+    "deckId": "deck97-mxf6gswu-8",
+    "payloadPreview": "MITEK_1::LINUX_SHADOW_SI_VM::97-SECURE::SYNC_OK",
+    "totalS": 1261,
+    "validX": 54,
+    "noiseY": 0,
+    "energySumMv": 3125,
+    "radarKey": "11122322111",
+    "forwardSequence": "1-1-1-2-2-3",
+    "reverseSequence": "3-2-2-1-1-1",
+    "forwardDigest": "0042C4DFC6429AD7",
+    "reverseDigest": "0042C4DFC6429AD7",
+    "symmetryRatio": 1,
+    "symmetryVerified": true,
+    "stepQuantizationSafe": true,
+    "geometricSolidStatus": "INTACT_GEOMETRIC_SOLID",
+    "rejected": false,
+    "rejectionReason": null,
+    "pqcKeyProfile": "Hybrid X25519 + NIST FIPS 203 ML-KEM-1024 · FIPS 204 ML-DSA-87"
+  },
+  "defensePillars": [
+    {
+      "id": "pillar-hcp97-radar",
+      "title": "Rdzeń Radarowy HCP-97 (11122322111)",
+      "standardRef": "ISO-97 Secure · 5 Warstw W1–W5 · Bryła Geometryczna",
+      "scope": "Integralność sygnału, symetria palindromiczna i ochrona przed Noise Injection / 1-Bit Flip",
+      "status": "ENFORCED",
+      "metricsLabel": "Symetria 100% · Bezpiecznik 1-1-1-2-2-3",
+      "description": "Każda ramka przechodzi przez lustro Rdzenia W3 (11122322111). Zmiana nawet 1 bitu lub wstrzyknięcie szumu y niszczy symetrię bryły i natychmiast blokuje transmisję."
+    },
+    {
+      "id": "pillar-nist-pqc",
+      "title": "Kryptografia Post-Kwantowa (NIST PQC)",
+      "standardRef": "NIST FIPS 203 (ML-KEM-1024) · FIPS 204 (ML-DSA-87) · FIPS 205 (SLH-DSA)",
+      "scope": "Odporność na komputery kwantowe i ataki „Harvest Now, Decrypt Later”",
+      "status": "ENFORCED",
+      "metricsLabel": "ML-KEM-1024 + ML-DSA-87 + SLH-DSA",
+      "description": "Hybrydowa wymiana kluczy (X25519 + ML-KEM-1024) oraz podpisy post-kwantowe ML-DSA-87 z niezależnym zapasem bezstanowym SLH-DSA dla tożsamości węzłów i jądra."
+    },
+    {
+      "id": "pillar-aead-owasp",
+      "title": "Podwójne AEAD i Integralność OWASP ASVS",
+      "standardRef": "AES-256-GCM + ChaCha20-Poly1305 + HMAC-SHA-512 · OWASP ASVS L3",
+      "scope": "Skarbiec QVAULT-2.0, stałoczasowa weryfikacja MAC przed dekrypcją",
+      "status": "ENFORCED",
+      "metricsLabel": "Dual AEAD · timingSafeEqual · 0 kluczy na dysku",
+      "description": "Tag uwierzytelniania sprawdzany jest stałoczasowo przed jakimkolwiek odczytem danych (ochrona przed oracle padding/noise), a klucz główny pozostaje wyłącznie w RAM/env."
+    },
+    {
+      "id": "pillar-zero-trust",
+      "title": "Architektura Zero Trust & Double VPN",
+      "standardRef": "NIST SP 800-207 · WireGuard + OpenVPN-DCO",
+      "scope": "Ciągła weryfikacja per-sesja, mikrosegmentacja i twardy Kill-Switch",
+      "status": "ENFORCED",
+      "metricsLabel": "Never Trust, Always Verify · autoBypass=false",
+      "description": "Brak zaufania perymetrowego i brak wyjątków dla konta root na zaporze sieciowej. Ruch przechodzi przez podwójny tunel szyfrowany z weryfikacją tożsamości obu końców."
+    },
+    {
+      "id": "pillar-linux-kernel",
+      "title": "Hardening Jądra Linux_Shadow_SI_VM",
+      "standardRef": "Seccomp-BPF · eBPF LSM · RAID-1 /dev/md0 [UU] 100%",
+      "scope": "Izolacja wywołań systemowych (whitelist), monitoring integralności manifestów",
+      "status": "ENFORCED",
+      "metricsLabel": "Seccomp-BPF + eBPF LSM + RAID-1 [2/2]",
+      "description": "Filtrowanie syscalli (blokada ptrace/kexec_load), bieżąca kontrola integralności manifestów VM oraz lustrzana replikacja RAID-1 na pokładzie Mitek_1."
+    },
+    {
+      "id": "pillar-mitek1-db-sync",
+      "title": "Synchronizacja Baz Danych Mitek_1 & AEGIS-2",
+      "standardRef": "AEGIS-2 (7/7 · 100/100) · Hamachi Mesh 0D (36/36) · C++17 HCP-97",
+      "scope": "Wspólna tarcza baz data/*.json, manifestów VM oraz natywnego kodu C++",
+      "status": "VERIFIED",
+      "metricsLabel": "7/7 warstw AEGIS-2 · 6/6 podsystemów Mitek_1",
+      "description": "Protokół 97-SECURE spina lokalne bazy danych (aegis_security_audit.json, linux_shadow_si_vm_autonomy.json, vm-manifest.json) z natywną implementacją C++17 HCP-97."
+    }
+  ],
+  "serverHmacSeal": "665D62205415C62FAFC2D669FB39F22D3381BEFFD6D290AE5915E036B906AC9E9D957CE23147FB6646CDBD23B6E673B19AC8E742862B193CD27AECF565EA5EE6",
+  "syncedAt": "2026-12-08T20:59:56.886Z"
+}

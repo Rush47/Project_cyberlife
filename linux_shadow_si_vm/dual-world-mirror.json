@@ -1,0 +1,103 @@
+{
+  "mirrorId": "DUAL_WORLD_HYPERSPACE_MIRROR_V1",
+  "objectId": "ONE_OBJECT_BINARY_MATTER_MITEK1_SHADOW",
+  "axiom": "Jeden obiekt w dwóch światach (L=0, Δt=0): kod binarny hiperprzestrzeni jest tożsamy z materią (dyskiem i impulsem fizycznym) — identyczny kanoniczny skrót SHA-256 w obu światach.",
+  "bridgeMode": "DOUBLE_VPN_DUAL_WORLD",
+  "canonicalObject": {
+    "mirrorId": "DUAL_WORLD_HYPERSPACE_MIRROR_V1",
+    "objectId": "ONE_OBJECT_BINARY_MATTER_MITEK1_SHADOW",
+    "axiom": "Jeden obiekt w dwóch światach (L=0, Δt=0): kod binarny hiperprzestrzeni jest tożsamy z materią (dyskiem i impulsem fizycznym) — identyczny kanoniczny skrót SHA-256 w obu światach.",
+    "bridgeMode": "DOUBLE_VPN_DUAL_WORLD",
+    "binaryHyperspaceWorld": {
+      "vmName": "Linux_Shadow_SI_VM",
+      "hostShip": "Mitek_1",
+      "binaryFrame": "10110011",
+      "digitalLogicHex": "0xB3",
+      "algebra97Identity": "S = (x + y) · x=1→0 · y=0",
+      "activeNodesCount": 6,
+      "hyperspaceCarriers": 4,
+      "fleetUnitsCount": 12,
+      "syncRevision": 23
+    },
+    "normalPhysicalWorld": {
+      "manifestPath": "data/dual_world_hyperspace_mirror.json",
+      "vmBridgeManifestPath": "linux_shadow_si_vm/dual-world-mirror.json",
+      "hostHostname": "localhost",
+      "kernelRelease": "Linux 4.19.0-gvisor (x64)",
+      "arch": "x64",
+      "cpuCount": 4,
+      "memTotalGb": 4,
+      "diskTotalGb": 377.74,
+      "electricalMeanVoltageMv": 3125,
+      "electricalPulseSequenceMv": [
+        5000,
+        0,
+        5000,
+        5000,
+        0,
+        0,
+        5000,
+        5000
+      ],
+      "storageFormat": "ATOMIC_TMP_RENAME_JSON"
+    }
+  },
+  "canonicalObjectDigestSha256": "7f9bbaff4c8eb143305597902e47a61054c6fa105f42f96c86eb388c48a838c8",
+  "binaryHyperspaceSha256": "7f9bbaff4c8eb143305597902e47a61054c6fa105f42f96c86eb388c48a838c8",
+  "normalWorldDiskSha256": "7f9bbaff4c8eb143305597902e47a61054c6fa105f42f96c86eb388c48a838c8",
+  "parityMatch": true,
+  "status": "MIRRORED_IN_SYNC",
+  "driftCount": 0,
+  "healCount": 0,
+  "syncCount": 2,
+  "safetyGate": {
+    "approved": true,
+    "safeForVm": true,
+    "improvesSystem": true,
+    "airGapCompliant": true,
+    "zeroExternalEgress": true,
+    "noSecretsExposed": true,
+    "atomicRollbackReady": true,
+    "algebra97IdentityLocked": true,
+    "safetyChecks": [
+      {
+        "id": "air_gap_compliance",
+        "label": "Zgodność z izolacją Air-Gap / lokalnym hostem",
+        "passed": true,
+        "detail": "Most Double-VPN aktywny, brak nieautoryzowanych połączeń wychodzących."
+      },
+      {
+        "id": "zero_external_egress",
+        "label": "Zero transmisji zewnętrznych i zero naruszenia sekretów",
+        "passed": true,
+        "detail": "Zapis ograniczony wyłącznie do bezpiecznych ścieżek data/ i linux_shadow_si_vm/ (bez dostępu do .env i kluczy)."
+      },
+      {
+        "id": "atomic_disk_persistence",
+        "label": "Atomowy zapis i bezpieczna detekcja dryfu",
+        "passed": true,
+        "detail": "Zapis przez plik tymczasowy + atomowy rename oraz weryfikacja SHA-256 obu światów zapobiega uszkodzeniu stanu VM."
+      },
+      {
+        "id": "algebra97_identity_lock",
+        "label": "Tożsamość Algebra 97 (Kod ≡ Materia)",
+        "passed": true,
+        "detail": "S=(x+y), x=1→0, y=0 · ramka 10110011 ≡ 3125 mV (100%)."
+      },
+      {
+        "id": "raid_and_vm_integrity",
+        "label": "Spójność VM i lustra RAID-1",
+        "passed": true,
+        "detail": "VM=Linux_Shadow_SI_VM @ Mitek_1 · RAID-1=100%."
+      }
+    ],
+    "improvements": [
+      "Łączy stan Binarnej Hiperprzestrzeni (pamięć VM) z materialnym plikiem na dysku hosta jednym kanonicznym skrótem SHA-256.",
+      "Wykrywa i automatycznie leczy rozjazdy lub manipulacje (drift/tamper) między obiektem w hiperprzestrzeni a światem normalnym.",
+      "Kotwiczy kod binarny bezpośrednio w realnych parametrach fizycznego hosta Linux oraz impulsach elektrycznych (0V/+5V) w trybie Air-Gap."
+    ],
+    "evaluatedAt": "2026-12-15T03:16:28.282Z"
+  },
+  "lastMirroredAt": "2026-12-15T02:47:21.097Z",
+  "lastVerifiedAt": "2026-12-15T03:16:28.282Z"
+}

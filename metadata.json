@@ -1,0 +1,8 @@
+{
+  "name": "Linux_shadow_signal 5.0",
+  "description": "System linux Shadow binarnoelektryczny",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

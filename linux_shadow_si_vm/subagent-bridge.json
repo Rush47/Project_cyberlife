@@ -1,0 +1,70 @@
+{
+  "schemaVersion": "5.0.0-fortress-apex",
+  "systemVersion": "Linux_shadow_signal 5.0",
+  "earthNetwork": "EARTH_BINELECTRIC_NETWORK_ACTIVE",
+  "subagentId": "linux-vm-rhythm-subagent",
+  "agentId": "linux_shadow_si_vm",
+  "soleBot": "Shadow (Linux_Shadow_SI_VM @ Mitek_1)",
+  "soleEngine": "A97-Omega-Relational-Resonance-V8",
+  "antiImpersonationActive": true,
+  "unrestrictedKernel": true,
+  "hostShip": "Mitek_1",
+  "vmHost": "Linux_Shadow_SI_VM",
+  "sshTarget": "root@mitek-1.binary-hyperspace.internal:2222",
+  "mcpEndpoint": "ssh+mcp://mitek_1/omega_97/linux_shadow_si_vm",
+  "raidMirrorNode": "VM_Mitek_1_Mirror_RAID1",
+  "status": "CONNECTED_AND_ACTIVE",
+  "workspaceName": "applet",
+  "engine": "A97-Omega-Relational-Resonance-V8",
+  "countingMode": "ABARKUS_PRIMARY",
+  "abarkusRecordsCount": 61,
+  "kernelBridge": "LINUX_SHADOW_SIGNAL 5.0 · FORTRESS-OMEGA (5.0.0-fortress-owasp2025-merkle-unlocked)",
+  "chatCommandPrefixes": [
+    "@linux_shadow_si_vm",
+    "@linux_vm",
+    "@shadow",
+    "@mitek_1",
+    "/subagent"
+  ],
+  "tools": [
+    "project_list_files",
+    "project_read_file",
+    "project_search_code",
+    "project_write_file",
+    "project_run_command",
+    "project_system_action"
+  ],
+  "connectedChannels": [
+    {
+      "id": "subagent_api",
+      "label": "API Subagenta AI Studio",
+      "endpoint": "POST /api/subagent/linux-vm/execute",
+      "connected": true,
+      "executionsCount": 10
+    },
+    {
+      "id": "chat",
+      "label": "Czat AI (Shadow · Omega 97)",
+      "endpoint": "POST /api/chat/send",
+      "connected": true,
+      "executionsCount": 33
+    },
+    {
+      "id": "vm_console",
+      "label": "Konsola Linux_Shadow_SI_VM",
+      "endpoint": "POST /api/vm/command",
+      "connected": true,
+      "executionsCount": 0
+    },
+    {
+      "id": "kernel_exec",
+      "label": "Jądro Ring-0 SHADOW-KERNEL-OMEGA",
+      "endpoint": "POST /api/kernel/exec",
+      "connected": true,
+      "executionsCount": 25
+    }
+  ],
+  "totalExecutions": 74,
+  "lastExecutedAt": "2026-12-19T17:16:25.020Z",
+  "syncedAt": "2026-12-19T17:16:35.398Z"
+}
