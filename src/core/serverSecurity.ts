@@ -26,16 +26,11 @@ function isTrustedRemoteOriginHost(
       if (expectedSlugs.size > 0) {
         return Boolean(originSlug && expectedSlugs.has(originSlug));
       }
-      return Boolean(expectedHostNames && expectedHostNames.size === 0 && originSlug);
+      return false;
     }
     return Boolean(expectedHostNames && expectedHostNames.has(lower));
   }
-  return (
-    lower.endsWith('.google.com') ||
-    lower.endsWith('.usercontent.goog') ||
-    lower.endsWith('.googleusercontent.com') ||
-    lower === 'aistudio.google.com'
-  );
+  return Boolean(expectedHostNames?.has(lower));
 }
 
 export function isTrustedLocalWebSocketOrigin(
