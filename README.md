@@ -25,3 +25,25 @@ npm run build
 ## Bezpieczeństwo dostępu zdalnego
 
 Przed udostępnieniem aplikacji ustaw silny, losowy `SHADOW_ADMIN_TOKEN` w Secrets środowiska (nie w repozytorium). Zdalne API, sesja operatora oraz WebSocket wymagają uwierzytelnienia. W przeglądarce użyj formularza logowania. Dostęp bez tokena jest ograniczony do bezpośredniego, nieproxy'owanego localhost. Nie umieszczaj tokenów, historii rozmów ani prywatnych danych w publicznym GitHub. Audyt znanych podatności: `bun audit`.
+
+## Czysta konfiguracja Cyberlife (bez resetowania danych)
+
+Na nowej instalacji skopiuj `.env.example` do `.env` i załaduj go poleceniem
+`node --env-file=.env --import tsx server.ts`. W istniejącej instalacji porównaj
+wartości z szablonem i zmień tylko ustawienia: nie kasuj `data/`, katalogu
+`SHADOW_RUNTIME_STATE_DIR`, bieżących sekretów ani historii Git. Starego klucza
+`VAULT_MASTER_KEY` nie zmieniaj w ramach resetu konfiguracji.
+
+- Dostęp lokalny: `HOST=127.0.0.1`. Zdalny: silny `SHADOW_ADMIN_TOKEN` w sekretach,
+  HTTPS i dokładne `APP_URL`. Inne zaufane adresy przeglądarki wpisz jako pełne
+  adresy HTTPS w `SHADOW_TRUSTED_ORIGINS`, oddzielone przecinkami. Jeśli używasz
+  kontrolowanego reverse proxy, skonfiguruj jego źródłowy adres lub sieć w
+  `SHADOW_TRUSTED_PROXIES`; same nagłówki przekazywania nie nadają zaufania.
+- Wbudowany klient WebSocket używa protokołu sesji. Token w parametrze URL
+  nie jest obsługiwany. Synchronizacja nie wykonuje poleceń zapisanych w historii.
+- Synchronizacja zdalna celuje tylko w `Rush47/Project_cyberlife@main`. Token
+  dodaj w sekretach hosta, nie w repozytorium. Tło jest domyślnie wyłączone.
+  Nieudana weryfikacja zdalnego HEAD to nieudana synchronizacja, nie potwierdzenie.
+- Lokalny MCP odróżnia pomiar hosta od migawki aplikacji. Jeśli zmieniono katalog
+  stanu serwera, przekaż tę samą wartość `SHADOW_RUNTIME_STATE_DIR` do procesu MCP.
+  Stan z dysku nie jest dowodem połączenia z odległą maszyną.

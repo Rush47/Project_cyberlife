@@ -71,13 +71,18 @@ test('updateVmNexusNodeModeInState and spawnVmNexusNodeInState update VM_Nexus_C
   assert.equal(spawnedRes.node.id, 'VM_Mitek_1_Mirror_07');
 });
 
-test('createInitialGithubSyncState and applyGithubConfigPatch lock exclusively to bidirectional Project_linux_client with u6930438163-code', () => {
+test('createInitialGithubSyncState and applyGithubConfigPatch lock exclusively to bidirectional Project_cyberlife with Rush47', () => {
   const gh = createInitialGithubSyncState('2026-12-07T03:00:00.000Z', false, 'u6930438163');
-  assert.equal(gh.owner, 'u6930438163-code');
-  assert.equal(gh.repoName, 'Project_linux_client');
+  assert.equal(gh.owner, 'Rush47');
+  assert.equal(gh.repoName, 'Project_cyberlife');
   assert.equal(gh.secretEnvVarName, 'GITHUB_TOKEN');
   assert.equal(gh.syncMode, 'bidirectional');
-  assert.equal(gh.autoSyncOnSystemSync, true);
+  assert.equal(gh.autoSyncOnSystemSync, false);
+  const withToken = createInitialGithubSyncState(undefined, true);
+  assert.equal(withToken.remoteHeadSha, null);
+  assert.equal(withToken.lastRemoteConfirmedAt, null);
+  assert.equal(withToken.authenticatedUser, null);
+  assert.deepEqual(withToken.history, []);
 
   const base = createInitialVmState('2026-12-07T03:00:00.000Z');
   const rejectedOtherRepo = applyGithubConfigPatch(
@@ -99,8 +104,8 @@ test('createInitialGithubSyncState and applyGithubConfigPatch lock exclusively t
   const patchedRes = applyGithubConfigPatch(
     base,
     {
-      repoName: 'Project_linux_client',
-      owner: 'u6930438163-code',
+      repoName: 'Project_cyberlife',
+      owner: 'Rush47',
       branch: 'main',
       syncMode: 'bidirectional',
       autoSyncOnSystemSync: true,
@@ -110,11 +115,11 @@ test('createInitialGithubSyncState and applyGithubConfigPatch lock exclusively t
   );
   assert.equal(patchedRes.ok, true);
   if (!patchedRes.ok) return;
-  assert.equal(patchedRes.state.githubSync.owner, 'u6930438163-code');
-  assert.equal(patchedRes.state.githubSync.repoName, 'Project_linux_client');
+  assert.equal(patchedRes.state.githubSync.owner, 'Rush47');
+  assert.equal(patchedRes.state.githubSync.repoName, 'Project_cyberlife');
   assert.equal(
     patchedRes.state.githubSync.remoteUrl,
-    'https://github.com/u6930438163-code/Project_linux_client.git'
+    'https://github.com/Rush47/Project_cyberlife.git'
   );
 });
 
@@ -124,7 +129,7 @@ test('syncGithubProjectLinuxClientBidirectional pulls, pushes with force:false, 
   try {
     fs.mkdirSync(path.join(tmpRoot, 'src'), { recursive: true });
     fs.writeFileSync(path.join(tmpRoot, 'package.json'), JSON.stringify({ name: 'test-client' }), 'utf8');
-    fs.writeFileSync(path.join(tmpRoot, '.env.example'), 'PORT=3000\nGITHUB_OWNER=u6930438163-code\nGITHUB_REPO=Project_linux_client\nGITHUB_BRANCH=main\n', 'utf8');
+    fs.writeFileSync(path.join(tmpRoot, '.env.example'), 'PORT=3000\nGITHUB_OWNER=Rush47\nGITHUB_REPO=Project_cyberlife\nGITHUB_BRANCH=main\n', 'utf8');
     fs.writeFileSync(path.join(tmpRoot, '.env'), 'GITHUB_TOKEN=super_secret_should_never_sync\n', 'utf8');
     fs.writeFileSync(path.join(tmpRoot, 'src', 'local.ts'), 'export const localVal = 1;\n', 'utf8');
 
@@ -137,12 +142,12 @@ test('syncGithubProjectLinuxClientBidirectional pulls, pushes with force:false, 
       const url = String(input);
       requestedUrls.push(`${init?.method ?? 'GET'} ${url}`);
       if (url === 'https://api.github.com/user') {
-        return new Response(JSON.stringify({ login: 'u6930438163-code' }), { status: 200 });
+        return new Response(JSON.stringify({ login: 'Rush47' }), { status: 200 });
       }
-      if (url === 'https://api.github.com/repos/u6930438163-code/Project_linux_client') {
+      if (url === 'https://api.github.com/repos/Rush47/Project_cyberlife') {
         return new Response(JSON.stringify({ default_branch: 'main' }), { status: 200 });
       }
-      if (url === 'https://api.github.com/repos/u6930438163-code/Project_linux_client/git/ref/heads/main') {
+      if (url === 'https://api.github.com/repos/Rush47/Project_cyberlife/git/ref/heads/main') {
         return new Response(JSON.stringify({ object: { sha: currentRemoteSha } }), { status: 200 });
       }
       if (url.includes('/git/trees/remotehash001?recursive=1')) {
@@ -199,13 +204,13 @@ test('syncGithubProjectLinuxClientBidirectional pulls, pushes with force:false, 
     assert.equal(sentPatches[0]?.force, false);
     assert.ok(uploadedTreePaths.includes('.env.example'));
     assert.ok(!uploadedTreePaths.includes('.env'));
-    assert.equal(res.state.githubSync.owner, 'u6930438163-code');
-    assert.equal(res.state.githubSync.repoName, 'Project_linux_client');
+    assert.equal(res.state.githubSync.owner, 'Rush47');
+    assert.equal(res.state.githubSync.repoName, 'Project_cyberlife');
     assert.equal(res.state.githubSync.syncMode, 'bidirectional');
     assert.equal(res.state.githubSync.syncPhase, 'SYNCED_REMOTE');
     assert.equal(res.state.githubSync.lastSyncStatus, 'SYNCED_BIDIRECTIONAL');
     assert.ok(fs.existsSync(path.join(tmpRoot, 'src', 'remote_only.ts')));
-    assert.ok(requestedUrls.every((u) => u.includes('/u6930438163-code/') || u.endsWith('/user')));
+    assert.ok(requestedUrls.every((u) => u.includes('/Rush47/') || u.endsWith('/user')));
   } finally {
     fs.rmSync(tmpRoot, { recursive: true, force: true });
   }
@@ -238,12 +243,12 @@ test('checkAutomaticGithubSyncNeeded ignores timestamp-only changes and conflict
     const mockFetch: typeof fetch = async (input, init) => {
       const url = String(input);
       if (url === 'https://api.github.com/user') {
-        return new Response(JSON.stringify({ login: 'u6930438163-code' }), { status: 200 });
+        return new Response(JSON.stringify({ login: 'Rush47' }), { status: 200 });
       }
-      if (url === 'https://api.github.com/repos/u6930438163-code/Project_linux_client') {
+      if (url === 'https://api.github.com/repos/Rush47/Project_cyberlife') {
         return new Response(JSON.stringify({ default_branch: 'main' }), { status: 200 });
       }
-      if (url === 'https://api.github.com/repos/u6930438163-code/Project_linux_client/git/ref/heads/main') {
+      if (url === 'https://api.github.com/repos/Rush47/Project_cyberlife/git/ref/heads/main') {
         return new Response(JSON.stringify({ object: { sha: remoteHead } }), { status: 200 });
       }
       if (url.includes(`/git/trees/head-v1?recursive=1`)) {
@@ -302,7 +307,7 @@ test('checkAutomaticGithubSyncNeeded ignores timestamp-only changes and conflict
     try {
       const base = createInitialVmState('2026-12-14T18:50:00.000Z');
       // 1. Initial sync establishes canonical baseline
-      const first = await syncGithubProjectLinuxClientBidirectional(base, {
+      const first = await syncGithubProjectLinuxClientBidirectional({ ...base, githubSync: { ...base.githubSync, autoSyncOnSystemSync: true } }, {
         workspaceRoot: tmpRoot,
         tokenOverride: 'ghp_test_mock_token',
         fetchImpl: mockFetch,
@@ -446,12 +451,12 @@ test('syncGithubProjectLinuxClientBidirectional skips false .remote-conflict bac
     const mockFetch: typeof fetch = async (input, init) => {
       const url = String(input);
       if (url === 'https://api.github.com/user') {
-        return new Response(JSON.stringify({ login: 'u6930438163-code' }), { status: 200 });
+        return new Response(JSON.stringify({ login: 'Rush47' }), { status: 200 });
       }
-      if (url === 'https://api.github.com/repos/u6930438163-code/Project_linux_client') {
+      if (url === 'https://api.github.com/repos/Rush47/Project_cyberlife') {
         return new Response(JSON.stringify({ default_branch: 'main' }), { status: 200 });
       }
-      if (url === 'https://api.github.com/repos/u6930438163-code/Project_linux_client/git/ref/heads/main') {
+      if (url === 'https://api.github.com/repos/Rush47/Project_cyberlife/git/ref/heads/main') {
         return new Response(JSON.stringify({ object: { sha: remoteHead } }), { status: 200 });
       }
       if (url.includes(`/git/trees/${remoteHead}?recursive=1`)) {
@@ -494,7 +499,7 @@ test('syncGithubProjectLinuxClientBidirectional skips false .remote-conflict bac
     };
 
     const base = createInitialVmState('2026-12-14T19:00:00.000Z');
-    const first = await syncGithubProjectLinuxClientBidirectional(base, {
+    const first = await syncGithubProjectLinuxClientBidirectional({ ...base, githubSync: { ...base.githubSync, autoSyncOnSystemSync: true } }, {
       workspaceRoot: tmpRoot,
       tokenOverride: 'ghp_test_mock_token',
       fetchImpl: mockFetch,
@@ -559,12 +564,12 @@ test('syncGithubProjectLinuxClientBidirectional skips identical non-tracked file
     const mockFetch: typeof fetch = async (input) => {
       const url = String(input);
       if (url === 'https://api.github.com/user') {
-        return new Response(JSON.stringify({ login: 'u6930438163-code' }), { status: 200 });
+        return new Response(JSON.stringify({ login: 'Rush47' }), { status: 200 });
       }
-      if (url === 'https://api.github.com/repos/u6930438163-code/Project_linux_client') {
+      if (url === 'https://api.github.com/repos/Rush47/Project_cyberlife') {
         return new Response(JSON.stringify({ default_branch: 'main' }), { status: 200 });
       }
-      if (url === 'https://api.github.com/repos/u6930438163-code/Project_linux_client/git/ref/heads/main') {
+      if (url === 'https://api.github.com/repos/Rush47/Project_cyberlife/git/ref/heads/main') {
         return new Response(JSON.stringify({ object: { sha: 'head-nontracked-1' } }), { status: 200 });
       }
       if (url.includes('/git/trees/head-nontracked-1?recursive=1')) {
@@ -591,7 +596,7 @@ test('syncGithubProjectLinuxClientBidirectional skips identical non-tracked file
     process.env.GITHUB_TOKEN = 'ghp_test_mock_token';
     try {
       const base = createInitialVmState('2026-12-14T20:00:00.000Z');
-      const res = await syncGithubProjectLinuxClientBidirectional(base, {
+      const res = await syncGithubProjectLinuxClientBidirectional({ ...base, githubSync: { ...base.githubSync, autoSyncOnSystemSync: true } }, {
         workspaceRoot: tmpRoot,
         tokenOverride: 'ghp_test_mock_token',
         fetchImpl: mockFetch,
@@ -619,3 +624,33 @@ test('syncGithubProjectLinuxClientBidirectional skips identical non-tracked file
   }
 });
 
+
+test('does not seed a branch or claim verification when configured GitHub HEAD cannot be read', async () => {
+  const { syncGithubProjectLinuxClientBidirectional } = await import('./githubRaidMirrorServer.ts');
+  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'cyberlife-head-check-'));
+  const base = createInitialVmState();
+  try {
+    const requests: string[] = [];
+    const result = await syncGithubProjectLinuxClientBidirectional({
+      ...base,
+      githubSync: { ...base.githubSync, owner: 'legacy-owner', branch: 'old-branch' },
+    }, {
+      workspaceRoot: tmpRoot,
+      tokenOverride: 'test-token',
+      fetchImpl: async (url, init) => {
+        requests.push(`${init?.method ?? 'GET'} ${url}`);
+        if (String(url).endsWith('/user')) return Response.json({ login: 'test-operator' });
+        if (String(url).endsWith('/Project_cyberlife')) return Response.json({ default_branch: 'different' });
+        return new Response(null, { status: 404 });
+      },
+    });
+    assert.equal(result.ok, false);
+    assert.equal(result.confirmedRemoteSha, null);
+    assert.equal(result.state.githubSync.syncPhase, 'FAILED');
+    assert.deepEqual(requests, [
+      'GET https://api.github.com/user',
+      'GET https://api.github.com/repos/Rush47/Project_cyberlife',
+      'GET https://api.github.com/repos/Rush47/Project_cyberlife/git/ref/heads/main',
+    ]);
+  } finally { fs.rmSync(tmpRoot, { recursive: true, force: true }); }
+});

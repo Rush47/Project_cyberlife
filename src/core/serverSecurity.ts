@@ -1,115 +1,43 @@
 import type { NikolaChatMessage } from '../types/transmission.ts';
 
-const AI_STUDIO_PREVIEW_HOST_RE = /^ais-(?:dev|pre)-([a-z0-9-]+)\.[a-z0-9-]+\.run\.app$/;
-
-function extractAiStudioAppSlug(hostname: string): string | null {
-  const m = hostname.toLowerCase().match(AI_STUDIO_PREVIEW_HOST_RE);
-  return m ? m[1] : null;
-}
-
-function isTrustedRemoteOriginHost(
-  hostname: string,
-  expectedHostNames?: Set<string>
-): boolean {
-  const lower = hostname.toLowerCase();
-  const expectedSlugs = new Set<string>();
-  if (expectedHostNames) {
-    for (const hostName of expectedHostNames) {
-      const slug = extractAiStudioAppSlug(hostName);
-      if (slug) expectedSlugs.add(slug);
-    }
-  }
-  if (lower.endsWith('.run.app')) {
-    if (lower.startsWith('ais-dev-') || lower.startsWith('ais-pre-')) {
-      const originSlug = extractAiStudioAppSlug(lower);
-      // When the server knows its own AI Studio preview hostname, reject other tenants' preview apps.
-      if (expectedSlugs.size > 0) {
-        return Boolean(originSlug && expectedSlugs.has(originSlug));
-      }
-      return false;
-    }
-    return Boolean(expectedHostNames && expectedHostNames.has(lower));
-  }
-  return Boolean(expectedHostNames?.has(lower));
-}
-
+/**
+ * Bind browser access to the direct serving authority, or an exact HTTPS origin
+ * explicitly configured by the operator. Forwarding headers are not an allowlist.
+ */
 export function isTrustedLocalWebSocketOrigin(
   origin: string,
   host: string | undefined,
   port: number,
-  forwardedHost?: string | string[]
+  configuredOrigins: readonly string[] = []
 ): boolean {
-  if (!origin || !host) {
-    return false;
-  }
-
-  let originUrl: URL;
+  if (!origin || !host || !/^[a-z0-9.:[\]-]+$/i.test(host)) return false;
   try {
-    originUrl = new URL(origin);
+    const source = new URL(origin);
+    if (source.origin !== origin || !['http:', 'https:'].includes(source.protocol)) return false;
+    const direct = new URL(`${source.protocol}//${host}`);
+    const loopback = new Set(['localhost', '127.0.0.1', '[::1]', '0.0.0.0']);
+    if (loopback.has(source.hostname) && loopback.has(direct.hostname)) {
+      return source.origin === direct.origin ||
+        (source.protocol === 'http:' &&
+          (source.port || '80') === String(port) &&
+          (direct.port || '80') === String(port));
+    }
+    if (source.protocol !== 'https:') return false;
+    return (direct.hostname.endsWith('.run.app') && source.origin === direct.origin) ||
+      configuredOrigins.includes(source.origin);
   } catch {
     return false;
   }
+}
 
-  const originProtocol = originUrl.protocol;
-  if (originProtocol !== 'http:' && originProtocol !== 'https:') {
-    return false;
-  }
-
-  const originHostname = originUrl.hostname.toLowerCase();
-  const originHost = originUrl.host.toLowerCase();
-
-  // 1. Local loopback dev environment & Cloud Run / AI Studio reverse-proxy loopback forwarding
-  const localHosts = new Set([
-    `localhost:${port}`,
-    `127.0.0.1:${port}`,
-    `0.0.0.0:${port}`,
-    'localhost',
-    '127.0.0.1',
-    '0.0.0.0',
-  ]);
-
-  const cleanHostHeader = host.toLowerCase().trim();
-  const cleanHostName = cleanHostHeader.split(':')[0];
-  const rawForwarded = Array.isArray(forwardedHost) ? forwardedHost[0] : forwardedHost;
-  const cleanForwardedHost = rawForwarded?.split(',')[0]?.trim().toLowerCase().split(':')[0] ?? '';
-  const expectedRemoteHostNames = new Set<string>(
-    [cleanHostName, cleanForwardedHost].filter((v) => v.length > 0 && !localHosts.has(v))
-  );
-
-  if (localHosts.has(cleanHostHeader)) {
-    if (
-      origin === `http://${cleanHostHeader}` ||
-      origin === `https://${cleanHostHeader}` ||
-      origin === `http://localhost:${port}` ||
-      origin === `http://127.0.0.1:${port}`
-    ) {
-      return true;
-    }
-    if (
-      originProtocol === 'https:' &&
-      isTrustedRemoteOriginHost(originHostname, expectedRemoteHostNames)
-    ) {
-      return true;
-    }
-    return false;
-  }
-
-  // 2. Cloud Run container ingress and AI Studio preview domains
-  const isTrustedTargetHost =
-    cleanHostName.endsWith('.run.app') ||
-    isTrustedRemoteOriginHost(cleanHostName, expectedRemoteHostNames) ||
-    (cleanForwardedHost.length > 0 &&
-      (cleanForwardedHost.endsWith('.run.app') ||
-        isTrustedRemoteOriginHost(cleanForwardedHost, expectedRemoteHostNames)));
-
-  if (isTrustedTargetHost) {
-    return (
-      originHost === cleanHostHeader ||
-      isTrustedRemoteOriginHost(originHostname, expectedRemoteHostNames)
-    );
-  }
-
-  return false;
+export function configuredBrowserOrigins(...values: (string | undefined)[]): string[] {
+  return [...new Set(values.flatMap(value => (value ?? '').split(',')).flatMap(raw => {
+    try {
+      const url = new URL(raw.trim());
+      return url.protocol === 'https:' && !url.username && !url.password &&
+        url.pathname === '/' && !url.search && !url.hash ? [url.origin] : [];
+    } catch { return []; }
+  }))];
 }
 
 export function sanitizeServerChatHistory(

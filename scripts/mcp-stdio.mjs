@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 // Local MCP server for Codex CLI. No listener, HTTP address, token export or cloud relay.
-import { createInterface } from 'node:readline';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { readFile, stat } from 'node:fs/promises';
+import { open, realpath } from 'node:fs/promises';
+import { constants } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import os from 'node:os';
@@ -30,11 +30,29 @@ async function invoke(name) {
     return { source: 'local_git', branch, head, dirty: Boolean(changes), changedEntries: changes ? changes.split('\n').length : 0, remoteVerified: false };
   }
   if (name === 'project_status') {
-    const p = path.join(root, 'data', 'vm-transmission-state.json');
+    // Match the server's runtime-state location. Never claim a snapshot is live.
+    const stateRoot = process.env.SHADOW_ALLOW_WORKSPACE_RUNTIME_WRITES === 'true'
+      ? root
+      : path.resolve(process.env.SHADOW_RUNTIME_STATE_DIR?.trim() || path.join(os.tmpdir(), 'shadow-si-runtime-mirror'));
+    const p = path.join(stateRoot, 'data', 'vm-transmission-state.json');
     let metadata;
-    try { metadata = await stat(p); } catch (e) { if (e?.code === 'ENOENT') return { source: 'local_snapshot', available: false, remoteVerified: false }; throw e; }
-    if (!metadata.isFile() || metadata.size > 32 * 1024 * 1024) throw new Error('Invalid or oversized local state snapshot');
-    const raw = JSON.parse(await readFile(p, 'utf8'));
+    let raw;
+    let handle;
+    try {
+      const base = await realpath(stateRoot);
+      if (await realpath(path.dirname(p)) !== path.join(base, 'data')) throw new Error('Invalid snapshot location');
+      handle = await open(p, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+      metadata = await handle.stat();
+      const limit = 32 * 1024 * 1024;
+      if (!metadata.isFile() || metadata.size > limit) throw new Error('Invalid or oversized local state snapshot');
+      const buf = Buffer.alloc(metadata.size + 1);
+      const { bytesRead } = await handle.read(buf, 0, buf.length, 0);
+      if (bytesRead !== metadata.size) throw new Error('Snapshot changed during read');
+      raw = JSON.parse(buf.toString('utf8', 0, bytesRead));
+    } catch (e) {
+      if (e?.code === 'ENOENT') return { source: 'local_snapshot', available: false, remoteVerified: false };
+      throw e;
+    } finally { await handle?.close(); }
     const state = raw?.state ?? raw;
     return { source: 'local_snapshot', available: true, snapshotAt: metadata.mtime.toISOString(), ageMs: Math.max(0, Date.now() - metadata.mtimeMs), powerState: safeString(state?.powerState), syncRevision: safeNumber(state?.syncRevision), github: { lastSyncStatus: safeString(state?.githubSync?.lastSyncStatus), lastSyncAt: safeString(state?.githubSync?.lastSyncAt) }, reportedMcpConnected: safeBoolean(state?.hyperspace?.liveSourceConnected), remoteVerified: false };
   }
@@ -84,10 +102,31 @@ async function register() {
 if (process.argv[2] === '--register') {
   register().catch(() => { console.error('Registration failed: verify Codex installation, ChatGPT login and whether the MCP name already exists.'); process.exitCode = 1; });
 } else {
-  const input = createInterface({ input: process.stdin, crlfDelay: Infinity });
-  let queue = Promise.resolve();
-  input.on('line', line => {
-    queue = queue.then(() => line.length > 1024 * 1024 ? error(null, -32600, 'Request too large') : handle(line)).catch(() => error(null, -32603, 'Internal error'));
-  });
-  input.on('close', () => { void queue; });
+  const maxBytes = 1024 * 1024;
+  let pieces = [];
+  let size = 0;
+  let oversized = false;
+  // Bound allocation before assembling a JSON-RPC line and process in order.
+  for await (const chunk of process.stdin) {
+    for (let start = 0; start < chunk.length;) {
+      const newline = chunk.indexOf(10, start);
+      const end = newline === -1 ? chunk.length : newline;
+      if (!oversized && size + end - start <= maxBytes) {
+        pieces.push(chunk.subarray(start, end));
+        size += end - start;
+      } else {
+        oversized = true;
+        pieces = [];
+      }
+      if (newline === -1) break;
+      if (oversized) error(null, -32600, 'Request too large');
+      else await handle(Buffer.concat(pieces, size).toString('utf8')).catch(() => error(null, -32603, 'Internal error'));
+      pieces = [];
+      size = 0;
+      oversized = false;
+      start = end + 1;
+    }
+  }
+  if (oversized) error(null, -32600, 'Request too large');
+  else if (size) await handle(Buffer.concat(pieces, size).toString('utf8')).catch(() => error(null, -32603, 'Internal error'));
 }

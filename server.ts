@@ -93,7 +93,6 @@ import {
   DEFAULT_GITHUB_BRANCH,
   DEFAULT_GITHUB_OWNER,
   DEFAULT_GITHUB_REPO_NAME,
-  normalizeGithubOwner,
   spawnVmNexusNodeInState,
   updateVmNexusNodeModeInState,
   type GithubConfigPatch,
@@ -135,6 +134,7 @@ import {
 import {
   isTrustedLocalWebSocketOrigin,
   isDirectLoopbackRequest,
+  configuredBrowserOrigins,
   sanitizeServerChatHistory,
 } from './src/core/serverSecurity.ts';
 import { mergeVmStateAfterAsyncOp } from './src/core/serverChatMerge.ts';
@@ -2552,12 +2552,12 @@ function syncDeployedManifestsFromDisk(
     githubSync: {
       ...existingGh,
       enabled: true,
-      owner: normalizeGithubOwner(existingGh.owner || ghEnv.ownerEnv || DEFAULT_GITHUB_OWNER),
+      owner: DEFAULT_GITHUB_OWNER,
       repoName: DEFAULT_GITHUB_REPO_NAME,
-      branch: existingGh.branch || ghEnv.branchEnv || 'main',
-      remoteUrl: `https://github.com/${normalizeGithubOwner(existingGh.owner || ghEnv.ownerEnv || DEFAULT_GITHUB_OWNER)}/${DEFAULT_GITHUB_REPO_NAME}.git`,
+      branch: DEFAULT_GITHUB_BRANCH,
+      remoteUrl: `https://github.com/${DEFAULT_GITHUB_OWNER}/${DEFAULT_GITHUB_REPO_NAME}.git`,
       syncMode: 'bidirectional',
-      autoSyncOnSystemSync: true,
+      autoSyncOnSystemSync: existingGh.autoSyncOnSystemSync && process.env.ENABLE_BACKGROUND_GITHUB_AUTOSYNC === 'true',
       tokenConfiguredInSecrets: ghEnv.configured,
       localGitInitialized: true,
       localGitDir: localGit.gitDir,
@@ -3313,14 +3313,19 @@ function loadInitialState(): VmTransmissionState {
                 ...createInitialGithubSyncState(undefined, ghEnv.configured, ghEnv.ownerEnv),
                 ...parsed.githubSync,
                 enabled: true,
-                owner: normalizeGithubOwner(
-                  parsed.githubSync.owner || ghEnv.ownerEnv || DEFAULT_GITHUB_OWNER
-                ),
+                owner: DEFAULT_GITHUB_OWNER,
                 repoName: DEFAULT_GITHUB_REPO_NAME,
-                remoteUrl: `https://github.com/${normalizeGithubOwner(parsed.githubSync.owner || ghEnv.ownerEnv || DEFAULT_GITHUB_OWNER)}/${DEFAULT_GITHUB_REPO_NAME}.git`,
+                branch: DEFAULT_GITHUB_BRANCH,
+                remoteUrl: `https://github.com/${DEFAULT_GITHUB_OWNER}/${DEFAULT_GITHUB_REPO_NAME}.git`,
                 syncMode: 'bidirectional',
-                autoSyncOnSystemSync: true,
+                autoSyncOnSystemSync: parsed.githubSync.autoSyncOnSystemSync === true && process.env.ENABLE_BACKGROUND_GITHUB_AUTOSYNC === 'true',
                 tokenConfiguredInSecrets: ghEnv.configured,
+                // A disk snapshot cannot attest to the current remote HEAD.
+                authenticatedUser: null,
+                remoteHeadSha: null,
+                lastRemoteConfirmedAt: null,
+                lastSyncStatus: 'READY_WAITING_FOR_SECRET',
+                syncPhase: 'PENDING_REMOTE',
               }
             : createInitialGithubSyncState(undefined, ghEnv.configured, ghEnv.ownerEnv),
           mashaAi: parsed.mashaAi
@@ -4734,7 +4739,7 @@ const VALID_POWER_ACTIONS = new Set<VmPowerAction>([
   'stop',
 ]);
 
-async function synchronizeSystemWithAutoRoot(
+async function synchronizeSystemWithoutCommandReplay(
   currentState: VmTransmissionState,
   reason: string,
   nowIso = new Date().toISOString()
@@ -4743,26 +4748,8 @@ async function synchronizeSystemWithAutoRoot(
   processedRootCount: number;
   rootCommands: string[];
 }> {
-  // 1. Automatically process all /root commands in chat history and repair any legacy in-thread replies
-  const rootBatch = await reprocessPendingRootMessages(currentState, {
-    kernelExecutor: serverKernelExecutor,
-    nowIso,
-    appendSummaryMessage: false,
-  });
-
-  // 2. Clean any legacy Nikola Mitek or unparsed /root lines from consoleLines
-  const cleanedConsoleLines = (rootBatch.state.consoleLines ?? []).filter(
-    (line) =>
-      !line.text.includes('[SHADOW_SI · INTEGRACJA] Zsynchronizowano profil Nikola Mitek') &&
-      !line.text.includes('Aktywny węzeł czatu: Nikola Mitek · Shadow_SI') &&
-      !line.text.includes('[EXEC] Przetworzono zadanie root: "zrób najlepszą aktualizacje') &&
-      !line.text.includes('[EXEC] Przetworzono zadanie root: "włącz automatyczne działanie')
-  );
-
-  let workingState: VmTransmissionState = {
-    ...rootBatch.state,
-    consoleLines: cleanedConsoleLines,
-  };
+  // Synchronization never interprets saved chat text as an executable command.
+  let workingState = currentState;
 
   // 3. Ensure lossless migration to Linux_shadow_signal 1.0 and QVAULT-2.0 single-file monad seal
   const migratedToSignal = migrateVmTransmissionStateToV4(workingState, {
@@ -4772,7 +4759,7 @@ async function synchronizeSystemWithAutoRoot(
   });
   workingState = migratedToSignal.state;
 
-  if (rootBatch.needsVaultEncrypt || !workingState.cryptoVault?.encrypted) {
+  if (!workingState.cryptoVault?.encrypted) {
     workingState = encryptWorkspaceVaultOnDisk(
       process.cwd(),
       workingState,
@@ -4793,50 +4780,19 @@ async function synchronizeSystemWithAutoRoot(
   writeShadowKernelOmegaManifest(process.cwd(), workingState, nowIso);
   persistAuxiliaryInfrastructureBundles(workingState);
 
-  // 5. Record sync & /root batch mission telemetry on Subagent Linux_Shadow_SI_VM
-  linuxVmTotalExecutions += 1;
-  linuxVmChannelCounts.kernel_exec += 1;
-  linuxVmLastExecutedAt = nowIso;
-  linuxVmLastModel = BUILT_IN_CHAT_MODEL;
-  linuxVmLastToolCount = Math.max(2, rootBatch.processedCount + 2);
-  linuxVmRecentExecutions = [
-    {
-      id: `linux-vm-sync-${Date.now().toString(36)}`,
-      ts: nowIso,
-      agentId: 'linux_shadow_si_vm' as const,
-      agentLabel: `Subagent Linux_Shadow_SI_VM · ${CURRENT_SYSTEM_VERSION}`,
-      command: `system_sync (${reason.slice(0, 120)}) · /root=${rootBatch.processedCount}`,
-      mode: 'direct-tool' as const,
-      status: 'ok' as const,
-      model: BUILT_IN_CHAT_MODEL,
-      rounds: 1,
-      latencyMs: 4,
-      output: `Zsynchronizowano ${CURRENT_SYSTEM_VERSION} (rewizja #${workingState.syncRevision} · Abarkus Gen #${workingState.mitek1Abarkus?.evolution.generation ?? 7} · Fitness ${workingState.mitek1Abarkus?.evolution.fitnessPct ?? 98.82}% · polecenia /root: ${rootBatch.processedCount} · RAID-1 [UU] ${workingState.raidMirror?.syncPercent ?? 100}%).`,
-      toolCalls: [
-        {
-          id: `tc-sync-kernel-${Date.now().toString(36)}`,
-          toolName: 'project_system_action',
-          argsSummary: `sync=${CURRENT_SYSTEM_VERSION} · root_batch=${rootBatch.processedCount}`,
-          status: 'ok' as const,
-          durationMs: 4,
-          outputPreview: `Zapisano manifesty vm-manifest.json, shadow-kernel-omega.json, earth_module_manifest.json i RAID-1.`,
-        },
-      ],
-    },
-    ...linuxVmRecentExecutions,
-  ].slice(0, 30);
-  persistLinuxVmSubagentBridgeOnDisk();
-
   return {
     state: workingState,
-    processedRootCount: rootBatch.processedCount,
-    rootCommands: rootBatch.commands,
+    processedRootCount: 0,
+    rootCommands: [],
   };
 }
 
 async function startServer(): Promise<void> {
   const app = express();
-  app.set('trust proxy', 1);
+  const browserOrigins = configuredBrowserOrigins(process.env.APP_URL, process.env.SHADOW_TRUSTED_ORIGINS);
+  if (process.env.SHADOW_TRUSTED_PROXIES?.trim()) {
+    app.set('trust proxy', process.env.SHADOW_TRUSTED_PROXIES.trim());
+  }
   app.disable('x-powered-by');
   const securityTracker = createRuntimeSecurityTracker();
   const hwBridgeVerifier = new HardwareAntiReplayVerifier(60_000);
@@ -4890,7 +4846,7 @@ async function startServer(): Promise<void> {
           originHeader,
           req.headers.host,
           PORT,
-          req.headers['x-forwarded-host']
+          browserOrigins
         )
       : secFetchSite === 'same-origin' || Boolean(req.headers['x-shadow-session']);
     if (!trustedCaller) {
@@ -4920,11 +4876,7 @@ async function startServer(): Promise<void> {
   };
 
   app.use((req, res, next) => {
-    const isHttps =
-      req.secure ||
-      String(req.headers['x-forwarded-proto'] || '')
-        .toLowerCase()
-        .includes('https');
+    const isHttps = req.secure;
     applyHardenedSecurityHeaders(res, {
       isApi: req.path.startsWith('/api') || req.path.startsWith('/v1'),
       isHttps,
@@ -4964,11 +4916,12 @@ async function startServer(): Promise<void> {
           originHeader,
           req.headers.host,
           PORT,
-          req.headers['x-forwarded-host']
+          browserOrigins
         )
       : true;
 
     if (originHeader && isOriginTrusted) {
+      res.vary('Origin');
       res.setHeader('Access-Control-Allow-Origin', originHeader);
       res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS');
       res.setHeader(
@@ -4978,11 +4931,7 @@ async function startServer(): Promise<void> {
       res.setHeader('Access-Control-Allow-Credentials', 'true');
     }
 
-    if (
-      originHeader &&
-      securityTracker.antiEavesdropShield.isShieldEnabled() &&
-      !isOriginTrusted
-    ) {
+    if (originHeader && !isOriginTrusted) {
       securityTracker.metrics.unauthorizedConnectionsBlocked += 1;
       securityTracker.antiEavesdropShield.recordBlockedAttempt(
         'HTTP',
@@ -5360,7 +5309,7 @@ async function startServer(): Promise<void> {
         : 'Synchronizacja systemu + natychmiastowe wykonanie poleceń /root (OMNIPOINT_SINGULAR_FILE_V1 · RAID-1 Mitek_1)';
     const nowIso = new Date().toISOString();
     const startClearEpoch = chatClearEpoch;
-    const autoRootSync = await synchronizeSystemWithAutoRoot(vmState, reason, nowIso);
+    const autoRootSync = await synchronizeSystemWithoutCommandReplay(vmState, reason, nowIso);
     const ghSynced = await syncGithubProjectLinuxClientBidirectional(autoRootSync.state, {
       workspaceRoot: process.cwd(),
       direction: 'bidirectional',
@@ -5551,6 +5500,15 @@ async function startServer(): Promise<void> {
     const hmacBuf = Buffer.from(hmac, 'utf8');
     if (sigBuf.length !== hmacBuf.length || !crypto.timingSafeEqual(sigBuf, hmacBuf)) {
       res.status(401).json({ ok: false, error: 'Nieprawidłowy podpis HMAC webhooka GitHub.' });
+      return;
+    }
+    const repoFullName = `${DEFAULT_GITHUB_OWNER}/${DEFAULT_GITHUB_REPO_NAME}`;
+    if (req.header('x-github-event') !== 'push' ||
+        typeof req.body?.repository?.full_name !== 'string' ||
+        req.body.repository.full_name.toLowerCase() !== repoFullName.toLowerCase() ||
+        req.body?.ref !== `refs/heads/${DEFAULT_GITHUB_BRANCH}` ||
+        req.body?.deleted === true) {
+      res.status(202).json({ ok: true, ignored: true });
       return;
     }
     const startClearEpoch = chatClearEpoch;
@@ -7032,7 +6990,7 @@ async function startServer(): Promise<void> {
           liveDeployment.summary ||
           'Automatyczna synchronizacja zmian wdrożonych przez czat (Linux_Shadow_SI_VM)';
         const startClearEpoch = chatClearEpoch;
-        const autoSynced = await synchronizeSystemWithAutoRoot(vmState, syncReason, syncNowIso);
+        const autoSynced = await synchronizeSystemWithoutCommandReplay(vmState, syncReason, syncNowIso);
         vmState = mergeVmStateAfterAsyncOp(vmState, autoSynced.state, {
           clearOccurredDuringOp: chatClearEpoch !== startClearEpoch,
         });
@@ -7170,7 +7128,7 @@ async function startServer(): Promise<void> {
         kernelExecutor: serverKernelExecutor,
         nowIso,
       });
-      const synced = await synchronizeSystemWithAutoRoot(
+      const synced = await synchronizeSystemWithoutCommandReplay(
         reprocessed.state,
         `Przetworzenie kolejki /root z czatu (${reprocessed.processedCount} poleceń) · Misja Subagenta Linux_Shadow_SI_VM`,
         nowIso
@@ -13855,19 +13813,20 @@ export function injectQuery(url) {
   const readWsSessionToken = (req: http.IncomingMessage): string | undefined => {
     const protocols = String(req.headers['sec-websocket-protocol'] ?? '').split(',').map((p) => p.trim());
     const token = protocols.find((p) => p.startsWith('shadow-token.'))?.slice('shadow-token.'.length);
-    return token || new URL(req.url || '/', 'http://localhost').searchParams.get('st') || undefined;
+    return token || undefined;
   };
   const httpServer = http.createServer(app);
   const wss = new WebSocketServer({
     server: httpServer,
     path: '/ws/live-transmission',
+    handleProtocols: (protocols) => protocols.has('shadow-session') ? 'shadow-session' : false,
     maxPayload: WS_MAX_PAYLOAD_BYTES,
     verifyClient: (info: { origin: string; req: http.IncomingMessage }) => {
       const originAllowed = isTrustedLocalWebSocketOrigin(
         info.origin,
         info.req.headers.host,
         PORT,
-        info.req.headers['x-forwarded-host']
+        browserOrigins
       );
       if (!originAllowed) {
         securityTracker.metrics.wsUnauthorizedClosed += 1;
@@ -13978,7 +13937,7 @@ export function injectQuery(url) {
         }
       }
     } catch {
-      // Ignore malformed URL query
+      // Ignore malformed session metadata
     }
 
     if (
@@ -14062,7 +14021,7 @@ export function injectQuery(url) {
         securityTracker.metrics.wsUnauthorizedClosed += 1;
         sendWs(ws, {
           type: 'error',
-          message: 'Operacja WebSocket odrzucona: wymagana uwierzytelniona sesja operatora (?st=).',
+          message: 'Operacja WebSocket odrzucona: wymagana uwierzytelniona sesja operatora.',
         });
         return;
       }
@@ -14550,7 +14509,7 @@ export function injectQuery(url) {
                 let wsLiveSynced = false;
                 if (liveDeployment.shouldSynchronize) {
                   const startClearEpoch = chatClearEpoch;
-                  const autoSynced = await synchronizeSystemWithAutoRoot(
+                  const autoSynced = await synchronizeSystemWithoutCommandReplay(
                     vmState,
                     liveDeployment.summary || 'Automatyczna synchronizacja zmian z czatu WS',
                     new Date().toISOString()
@@ -14730,7 +14689,7 @@ export function injectQuery(url) {
               ? msg.reason.trim().slice(0, 120)
               : 'Synchronizacja systemu + automatyczne wykonanie /root przez WebSocket';
           const startClearEpoch = chatClearEpoch;
-          void synchronizeSystemWithAutoRoot(vmState, reason, now).then((synced) => {
+          void synchronizeSystemWithoutCommandReplay(vmState, reason, now).then((synced) => {
             vmState = mergeVmStateAfterAsyncOp(vmState, synced.state, {
               clearOccurredDuringOp: chatClearEpoch !== startClearEpoch,
             });
@@ -15176,28 +15135,12 @@ export function injectQuery(url) {
     console.log(
       `[orbital_station] Live Transmission Server listening on http://${listenHost}:${PORT} (WS: /ws/live-transmission -> ${vmState.endpoint.vmName})`
     );
-    // Run startup auto-sync + pending /root directives right after binding port 3000 so healthchecks never stall
-    const bootClearEpoch = chatClearEpoch;
-    void synchronizeSystemWithAutoRoot(
-      vmState,
-      'Synchronizacja startowa + natychmiastowe przetworzenie dyrektyw /root (OMNIPOINT_SINGULAR_FILE_V1 · UNRESTRICTED_KERNEL_ROOT)'
-    )
-      .then((bootSynced) => {
-        vmState = mergeVmStateAfterAsyncOp(vmState, bootSynced.state, {
-          clearOccurredDuringOp: chatClearEpoch !== bootClearEpoch,
-        });
-        schedulePersist();
-        if (clients.size > 0) {
-          broadcastWs({ type: 'system:sync', state: vmState, reason: 'Synchronizacja startowa' });
-        }
-        if (process.env.ENABLE_BACKGROUND_GITHUB_AUTOSYNC === 'true') {
-          return runAutonomousGithubProjectLinuxClientSync('Boot');
-        }
-        return undefined;
-      })
-      .catch((err) => {
-        console.warn('[orbital_station] Non-fatal startup auto-root sync warning:', err);
+    if (process.env.ENABLE_BACKGROUND_GITHUB_AUTOSYNC === 'true') {
+      void runAutonomousGithubProjectLinuxClientSync('Boot').catch(() => {
+        console.warn('[orbital_station] Background GitHub sync failed at startup.');
       });
+    }
+
   });
 }
 

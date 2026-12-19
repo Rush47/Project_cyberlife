@@ -213,61 +213,33 @@ export function createInitialRaidMirrorState(
 export function createInitialGithubSyncState(
   nowIso = new Date().toISOString(),
   tokenConfigured = false,
-  ownerInput = ''
+  _legacyOwnerInput = ''
 ): GithubSyncState {
-  const owner = normalizeGithubOwner(ownerInput);
-  const repoName = DEFAULT_GITHUB_REPO_NAME;
   return {
     enabled: true,
-    repoName,
-    owner,
+    repoName: DEFAULT_GITHUB_REPO_NAME,
+    owner: DEFAULT_GITHUB_OWNER,
     branch: DEFAULT_GITHUB_BRANCH,
-    remoteUrl: `https://github.com/${owner}/${repoName}.git`,
+    remoteUrl: `https://github.com/${DEFAULT_GITHUB_OWNER}/${DEFAULT_GITHUB_REPO_NAME}.git`,
     syncMode: 'bidirectional',
     autoSyncOnSystemSync: false,
     mirrorToMitek1OnSync: true,
     tokenConfiguredInSecrets: tokenConfigured,
     secretEnvVarName: 'GITHUB_TOKEN',
-    authenticatedUser: tokenConfigured ? owner : null,
-    localGitInitialized: true,
-    localGitDir: '/tmp/project_cyberlife_git_repo.git',
-    localHeadSha: 'a1c9f42',
-    remoteHeadSha: tokenConfigured ? 'a1c9f42' : null,
-    trackedFilesCount: 34,
-    lastSyncAt: nowIso,
-    lastSyncStatus: tokenConfigured ? 'SYNCED_BIDIRECTIONAL' : 'READY_WAITING_FOR_SECRET',
-    syncPhase: tokenConfigured ? 'SYNCED_REMOTE' : 'PENDING_REMOTE',
+    authenticatedUser: null,
+    localGitInitialized: false,
+    localGitDir: '',
+    localHeadSha: '',
+    remoteHeadSha: null,
+    trackedFilesCount: 0,
+    lastSyncAt: null,
+    lastSyncStatus: 'READY_WAITING_FOR_SECRET',
+    syncPhase: 'PENDING_REMOTE',
     conflictFilesCount: 0,
-    lastRemoteConfirmedAt: tokenConfigured ? nowIso : null,
+    lastRemoteConfirmedAt: null,
     lastSyncError: null,
-    commits: [
-      {
-        sha: 'a1c9f42',
-        message:
-          'Sync: Linux_Shadow_SI_VM + Mitek_1 RAID-1 Mirror + Mapa Taktyczna UE 5.6 -> repozytorium Project_cyberlife',
-        author: 'Nikola Mitek (Shadow_SI) <u6930438163@gmail.com>',
-        ts: nowIso,
-        direction: 'bidirectional',
-        filesCount: 34,
-      },
-    ],
-    history: [
-      {
-        id: 'gh-init-1',
-        ts: nowIso,
-        direction: 'bidirectional',
-        status: tokenConfigured ? 'ok' : 'pending_token',
-        repoFullName: `${owner}/${repoName}`,
-        branch: DEFAULT_GITHUB_BRANCH,
-        pulledFiles: 0,
-        pushedFiles: 34,
-        headSha: 'a1c9f42',
-        raidMirrored: true,
-        summary: tokenConfigured
-          ? `Skonfigurowano pełną synchronizację obustronną (Pull ⇄ Push) z repozytorium GitHub ${owner}/${repoName} oraz lustrem RAID-1 na Mitek_1.`
-          : `Skonfigurowano repozytorium GitHub "${repoName}" (branch: ${DEFAULT_GITHUB_BRANCH}, tryb: OBUSTRONNY PULL ⇄ PUSH) oraz lokalne repozytorium Git z replikacją RAID-1 na Mitek_1. Oczekuje na wpisanie GITHUB_TOKEN w Secrets.`,
-      },
-    ],
+    commits: [],
+    history: [],
   };
 }
 
@@ -455,7 +427,7 @@ export function applyGithubConfigPatch(
     autoSyncOnSystemSync:
       typeof patch.autoSyncOnSystemSync === 'boolean'
         ? patch.autoSyncOnSystemSync
-        : true,
+        : current.autoSyncOnSystemSync,
     mirrorToMitek1OnSync:
       typeof patch.mirrorToMitek1OnSync === 'boolean'
         ? patch.mirrorToMitek1OnSync

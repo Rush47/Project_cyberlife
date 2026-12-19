@@ -19,7 +19,6 @@ import {
   DEFAULT_GITHUB_OWNER,
   DEFAULT_GITHUB_REPO_NAME,
   DEFAULT_MIRROR_DIRECTORY,
-  normalizeGithubOwner,
 } from './githubRaidMirror';
 import { isForbiddenSensitivePath, resolveSafeProjectPath } from './nikolaProjectSubagent';
 
@@ -50,7 +49,6 @@ const TRACKED_DATA_FILES = [
   'data/mitek_1_manifest.json',
   'data/earth_module_manifest.json',
   'data/earth_defense_contingency_plan.json',
-  'data/shadow-si-state.json',
 ];
 
 const TEXT_EXTENSIONS = new Set([
@@ -275,11 +273,9 @@ export function readServerGithubToken(airGapActive = false): {
   return {
     token: !airGapActive && configured ? rawToken : null,
     configured,
-    ownerEnv: process.env.GITHUB_OWNER?.trim()
-      ? normalizeGithubOwner(process.env.GITHUB_OWNER.trim())
-      : DEFAULT_GITHUB_OWNER,
+    ownerEnv: DEFAULT_GITHUB_OWNER,
     repoEnv: DEFAULT_GITHUB_REPO_NAME,
-    branchEnv: process.env.GITHUB_BRANCH?.trim() || DEFAULT_GITHUB_BRANCH,
+    branchEnv: DEFAULT_GITHUB_BRANCH,
   };
 }
 
@@ -299,8 +295,9 @@ export function collectTrackedWorkspaceFiles(workspaceRoot: string): {
     if (/\.remote-conflict-[a-f0-9]+/i.test(cleanRel)) return;
     const full = path.join(baseDir, cleanRel);
     try {
-      if (!fs.existsSync(full) || !fs.statSync(full).isFile()) return;
-      const stat = fs.statSync(full);
+      const stat = fs.lstatSync(full);
+      const realBase = fs.realpathSync(baseDir);
+      if (!stat.isFile() || !fs.realpathSync(full).startsWith(realBase + path.sep)) return;
       if (stat.size > 1200 * 1024) return;
       const content = fs.readFileSync(full, 'utf8');
       const sha256 = crypto.createHash('sha256').update(content, 'utf8').digest('hex');
@@ -331,6 +328,7 @@ export function collectTrackedWorkspaceFiles(workspaceRoot: string): {
     if (!fs.existsSync(fullDir)) return;
     let entries: fs.Dirent[];
     try {
+      if (!fs.lstatSync(fullDir).isDirectory() || !fs.realpathSync(fullDir).startsWith(fs.realpathSync(baseDir) + path.sep)) return;
       entries = fs.readdirSync(fullDir, { withFileTypes: true });
     } catch {
       return;
@@ -857,15 +855,15 @@ async function pullRemoteTreeWithConflictMerge(params: {
     `${repoUrl}/git/trees/${encodeURIComponent(remoteHeadSha)}?recursive=1`,
     { method: 'GET', headers }
   );
-  if (!treeRes.ok) {
-    return { pulledFiles, pulledPaths, conflictFiles, conflictPaths, remoteBlobShaByPath };
-  }
+  if (!treeRes.ok) throw new Error(`Odczyt drzewa GitHub nie powiódł się (HTTP ${treeRes.status}).`);
   const treeData = (await treeRes.json()) as {
+    truncated?: boolean;
     tree?: Array<{ path?: string; type?: string; sha?: string; size?: number }>;
   };
   const snapshot = collectTrackedWorkspaceFiles(workspaceRoot);
   const localByPath = new Map(snapshot.files.map((f) => [f.relativePath, f]));
-  const treeItems = Array.isArray(treeData.tree) ? treeData.tree : [];
+  if (treeData.truncated || !Array.isArray(treeData.tree)) throw new Error('Niekompletne drzewo GitHub; synchronizacja przerwana.');
+  const treeItems = treeData.tree;
 
   for (const item of treeItems) {
     if (item.type !== 'blob' || !item.path || !item.sha) continue;
@@ -877,6 +875,7 @@ async function pullRemoteTreeWithConflictMerge(params: {
       safe.relativePath === 'package.json' ||
       safe.relativePath === 'package-lock.json' ||
       safe.relativePath === 'bun.lock' ||
+      safe.relativePath === 'data/shadow-si-state.json' ||
       PURGED_LEGACY_SYNC_PATHS.has(safe.relativePath) ||
       isForbiddenSyncPath(safe.relativePath) ||
       safe.relativePath.startsWith(`${DEFAULT_MIRROR_DIRECTORY}/`) ||
@@ -1139,18 +1138,19 @@ export async function syncGithubProjectLinuxClientBidirectional(
     const nowIso = options.nowIso ?? new Date().toISOString();
     const fetchFn = options.fetchImpl ?? fetch;
     const envInfo = readServerGithubToken(Boolean(state.localLockdown?.active));
-    const token =
-      options.tokenOverride !== undefined ? options.tokenOverride : envInfo.token;
+    const token = state.localLockdown?.active
+      ? null
+      : options.tokenOverride !== undefined ? options.tokenOverride : envInfo.token;
     const tokenConfigured = Boolean(token && token.trim().length > 0);
 
     const currentGh =
       state.githubSync ??
       createInitialGithubSyncState(nowIso, tokenConfigured, envInfo.ownerEnv);
 
-    // Lock exclusively to bidirectional sync with u6930438163-code/Project_linux_client@main
+    // Bind actual network operations to the same fixed target as the settings.
     const direction: GithubSyncDirection = 'bidirectional';
     const repoName = DEFAULT_GITHUB_REPO_NAME;
-    const branch = currentGh.branch || envInfo.branchEnv || DEFAULT_GITHUB_BRANCH;
+    const branch = DEFAULT_GITHUB_BRANCH;
     const commitMsg =
       options.commitMessage?.trim() ||
       `[Linux_Shadow_SI_VM · RAID-1 + UE 5.6] Synchronizacja obustronna z repozytorium ${repoName} (rewizja #${state.syncRevision})`;
@@ -1163,7 +1163,7 @@ export async function syncGithubProjectLinuxClientBidirectional(
       lastSyncedManifestBefore.canonicalStateSha256 !== snapshotInitial.canonicalStateSha256;
 
     const localGit = ensureLocalGitRepository(workspaceRoot, commitMsg);
-    const ownerBase = normalizeGithubOwner(envInfo.ownerEnv || currentGh.owner);
+    const ownerBase = DEFAULT_GITHUB_OWNER;
 
     if (!tokenConfigured || !token) {
       const raidSynced = localChangedSinceSync
@@ -1198,7 +1198,7 @@ export async function syncGithubProjectLinuxClientBidirectional(
         repoName,
         branch,
         syncMode: 'bidirectional',
-        autoSyncOnSystemSync: true,
+        autoSyncOnSystemSync: currentGh.autoSyncOnSystemSync,
         remoteUrl: `https://github.com/${ownerBase}/${repoName}.git`,
         tokenConfiguredInSecrets: false,
         localGitInitialized: true,
@@ -1241,7 +1241,7 @@ export async function syncGithubProjectLinuxClientBidirectional(
       'Content-Type': 'application/json',
     };
 
-    let owner = ownerBase;
+    const owner = ownerBase;
     let authenticatedUser: string | null = null;
 
     try {
@@ -1256,42 +1256,12 @@ export async function syncGithubProjectLinuxClientBidirectional(
       const userData = (await userRes.json()) as { login?: string };
       if (userData?.login && typeof userData.login === 'string') {
         authenticatedUser = userData.login;
-        owner = envInfo.ownerEnv
-          ? normalizeGithubOwner(envInfo.ownerEnv)
-          : normalizeGithubOwner(userData.login);
       }
 
       const repoUrl = `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repoName)}`;
-      let defaultBranch = branch;
       const repoCheckRes = await fetchFn(repoUrl, { method: 'GET', headers });
-      if (repoCheckRes.status === 404) {
-        const createRes = await fetchFn('https://api.github.com/user/repos', {
-          method: 'POST',
-          headers,
-          body: JSON.stringify({
-            name: repoName,
-            description:
-              'Linux_Shadow_SI_VM · Project_linux_client (Autonomous Bidirectional Sync + RAID-1 Mitek_1 Mirror)',
-            private: true,
-            auto_init: true,
-          }),
-        });
-        if (!createRes.ok && createRes.status !== 422) {
-          const createErr = await createRes.text();
-          throw new Error(
-            `Nie udało się utworzyć repozytorium ${owner}/${repoName} (HTTP ${createRes.status}): ${createErr.slice(0, 160)}`
-          );
-        }
-      } else if (repoCheckRes.ok) {
-        const repoMeta = (await repoCheckRes.json()) as { default_branch?: string };
-        if (repoMeta?.default_branch && typeof repoMeta.default_branch === 'string') {
-          defaultBranch = repoMeta.default_branch;
-        }
-      } else {
-        const errText = await repoCheckRes.text();
-        throw new Error(
-          `GitHub API /repos/${owner}/${repoName} HTTP ${repoCheckRes.status}: ${errText.slice(0, 180)}`
-        );
+      if (!repoCheckRes.ok) {
+        throw new Error(`Nie można potwierdzić dostępu do ${owner}/${repoName} (HTTP ${repoCheckRes.status}).`);
       }
 
       let pulledFiles = 0;
@@ -1302,7 +1272,7 @@ export async function syncGithubProjectLinuxClientBidirectional(
       const conflictPaths: string[] = [];
       let remoteHeadSha: string | null = null;
       let confirmedRemoteSha: string | null = null;
-      let targetBranch = branch;
+      const targetBranch = branch;
 
       const fetchRemoteHeadSha = async (branchName: string): Promise<string | null> => {
         const r = await fetchFn(
@@ -1315,35 +1285,8 @@ export async function syncGithubProjectLinuxClientBidirectional(
       };
 
       remoteHeadSha = await fetchRemoteHeadSha(targetBranch);
-      if (!remoteHeadSha && defaultBranch && defaultBranch !== targetBranch) {
-        const defSha = await fetchRemoteHeadSha(defaultBranch);
-        if (defSha) {
-          remoteHeadSha = defSha;
-          targetBranch = defaultBranch;
-        }
-      }
-
       if (!remoteHeadSha) {
-        const readmePath = path.join(path.resolve(workspaceRoot), 'README.md');
-        const readmeContent = fs.existsSync(readmePath)
-          ? fs.readFileSync(readmePath, 'utf8')
-          : `# ${repoName}\n\nAutonomous bidirectional sync managed by Linux_Shadow_SI_VM.\n`;
-        const seedRes = await fetchFn(`${repoUrl}/contents/README.md`, {
-          method: 'PUT',
-          headers,
-          body: JSON.stringify({
-            message: `[${repoName}] Inicjalizacja gałęzi ${targetBranch} dla synchronizacji obustronnej`,
-            content: Buffer.from(readmeContent, 'utf8').toString('base64'),
-            branch: targetBranch,
-          }),
-        });
-        if (seedRes.ok) {
-          const seedJson = (await seedRes.json()) as { commit?: { sha?: string } };
-          remoteHeadSha = seedJson?.commit?.sha ?? null;
-        }
-        if (!remoteHeadSha) {
-          remoteHeadSha = await fetchRemoteHeadSha(targetBranch);
-        }
+        throw new Error(`Nie można potwierdzić HEAD gałęzi ${targetBranch}; synchronizacja przerwana bez zmiany gałęzi.`);
       }
 
       const prevBlobs =
@@ -1452,14 +1395,13 @@ export async function syncGithubProjectLinuxClientBidirectional(
           if (updateRefRes.ok) {
             // Confirm remote branch HEAD SHA after push
             const verifiedSha = await fetchRemoteHeadSha(targetBranch);
-            const resolvedSha = verifiedSha || newCommitSha;
-            if (verifiedSha && verifiedSha !== newCommitSha) {
+            if (verifiedSha !== newCommitSha) {
               throw new Error(
-                `Weryfikacja zdalnego SHA po push nie powiodła się (oczekiwano ${newCommitSha.slice(0, 7)}, wykryto ${verifiedSha.slice(0, 7)}).`
+                `Weryfikacja zdalnego SHA po push nie powiodła się (oczekiwano ${newCommitSha.slice(0, 7)}, wykryto ${verifiedSha?.slice(0, 7) ?? 'brak potwierdzenia'}).`
               );
             }
-            remoteHeadSha = resolvedSha;
-            confirmedRemoteSha = resolvedSha;
+            remoteHeadSha = verifiedSha;
+            confirmedRemoteSha = verifiedSha;
             pushedFiles = currentChanged.length;
             pushedPaths = currentChanged.map((f) => f.relativePath);
             pushedOk = true;
@@ -1514,7 +1456,8 @@ export async function syncGithubProjectLinuxClientBidirectional(
           throw new Error('Nie udało się sfinalizować bezkolizyjnego push na gałąź main.');
         }
       } else if (remoteHeadSha) {
-        confirmedRemoteSha = (await fetchRemoteHeadSha(targetBranch)) || remoteHeadSha;
+        confirmedRemoteSha = await fetchRemoteHeadSha(targetBranch);
+        if (confirmedRemoteSha !== remoteHeadSha) throw new Error('Zdalny HEAD zmienił się lub jest niedostępny; powtórz synchronizację.');
       }
 
       writeLastSyncedBlobsManifest(workspaceRoot, {
@@ -1569,7 +1512,7 @@ export async function syncGithubProjectLinuxClientBidirectional(
         branch: targetBranch,
         remoteUrl: `https://github.com/${owner}/${repoName}.git`,
         syncMode: 'bidirectional',
-        autoSyncOnSystemSync: true,
+        autoSyncOnSystemSync: currentGh.autoSyncOnSystemSync,
         tokenConfiguredInSecrets: true,
         authenticatedUser: authenticatedUser || owner,
         localGitInitialized: true,
@@ -1646,7 +1589,7 @@ export async function syncGithubProjectLinuxClientBidirectional(
         repoName: DEFAULT_GITHUB_REPO_NAME,
         branch,
         syncMode: 'bidirectional',
-        autoSyncOnSystemSync: true,
+        autoSyncOnSystemSync: currentGh.autoSyncOnSystemSync,
         remoteUrl: `https://github.com/${owner}/${DEFAULT_GITHUB_REPO_NAME}.git`,
         tokenConfiguredInSecrets: true,
         localGitInitialized: true,
@@ -1699,12 +1642,12 @@ export async function checkAutomaticGithubSyncNeeded(
     return { needed: false, reason: 'auto_sync_disabled' };
   }
   if (gh.repoName !== DEFAULT_GITHUB_REPO_NAME || gh.syncMode !== 'bidirectional') {
-    return { needed: true, reason: 'migrate_to_project_linux_client' };
+    return { needed: true, reason: 'migrate_to_project_cyberlife' };
   }
 
   const lastManifest = readLastSyncedBlobsManifest(workspaceRoot);
   if (!lastManifest || lastManifest.repoName !== DEFAULT_GITHUB_REPO_NAME || !lastManifest.remoteHeadSha) {
-    return { needed: true, reason: 'initial_project_linux_client_bind' };
+    return { needed: true, reason: 'initial_project_cyberlife_bind' };
   }
 
   const currentSnapshot = collectTrackedWorkspaceFiles(workspaceRoot);
@@ -1721,8 +1664,8 @@ export async function checkAutomaticGithubSyncNeeded(
     return { needed: true, reason: 'local_workspace_changed' };
   }
 
-  const owner = normalizeGithubOwner(envInfo.ownerEnv || gh.authenticatedUser || gh.owner);
-  const branch = gh.branch || DEFAULT_GITHUB_BRANCH;
+  const owner = DEFAULT_GITHUB_OWNER;
+  const branch = DEFAULT_GITHUB_BRANCH;
   try {
     const refRes = await fetchFn(
       `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(DEFAULT_GITHUB_REPO_NAME)}/git/ref/heads/${encodeURIComponent(branch)}`,

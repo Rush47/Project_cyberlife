@@ -9,7 +9,7 @@ import {
   stripUnsafeObjectKeys,
   verifyAndNormalizeSoleOperator,
 } from './securityHardening.ts';
-import { isTrustedLocalWebSocketOrigin, sanitizeServerChatHistory, isDirectLoopbackRequest } from './serverSecurity.ts';
+import { isTrustedLocalWebSocketOrigin, sanitizeServerChatHistory, isDirectLoopbackRequest, configuredBrowserOrigins } from './serverSecurity.ts';
 import type { NikolaChatMessage } from '../types/transmission.ts';
 
 test('accepts WebSocket origins served from localhost', () => {
@@ -18,49 +18,17 @@ test('accepts WebSocket origins served from localhost', () => {
   assert.equal(isTrustedLocalWebSocketOrigin('http://0.0.0.0:3000', '0.0.0.0:3000', 3000), true);
 });
 
-test('accepts WebSocket origins from trusted Cloud Run and AI Studio preview domains (including reverse-proxied loopback Host)', () => {
-  const cloudRunHost = '44293082-a3c8-499d-8709-d3fe56290e22.run.app';
-  assert.equal(
-    isTrustedLocalWebSocketOrigin(`https://${cloudRunHost}`, cloudRunHost, 3000),
-    true
-  );
-  assert.equal(
-    isTrustedLocalWebSocketOrigin('https://aistudio.google.com', cloudRunHost, 3000),
-    true
-  );
-  assert.equal(
-    isTrustedLocalWebSocketOrigin(
-      'https://ais-dev-7ymfjs4c2fgclomydvhw26-873947482948.europe-west2.run.app',
-      'localhost:3000',
-      3000,
-      'ais-dev-7ymfjs4c2fgclomydvhw26-873947482948.europe-west2.run.app'
-    ),
-    true
-  );
-  assert.equal(
-    isTrustedLocalWebSocketOrigin(
-      'https://ais-pre-7ymfjs4c2fgclomydvhw26-873947482948.europe-west2.run.app',
-      '127.0.0.1:3000',
-      3000
-    ),
-    true
-  );
-  assert.equal(
-    isTrustedLocalWebSocketOrigin(
-      'https://873947482948-frame.scf.usercontent.goog',
-      'localhost:3000',
-      3000
-    ),
-    true
-  );
-  assert.equal(
-    isTrustedLocalWebSocketOrigin(
-      'https://preview-abc.googleusercontent.com',
-      cloudRunHost,
-      3000
-    ),
-    true
-  );
+test('accepts exact Cloud Run and configured proxy origins without trusting broad preview domains', () => {
+  const cloudRunHost = 'project-123.run.app';
+  const preview = 'https://preview.example.com';
+  const configured = configuredBrowserOrigins(preview, 'https://example.com:8443');
+  assert.equal(isTrustedLocalWebSocketOrigin(`https://${cloudRunHost}`, cloudRunHost, 3000), true);
+  assert.equal(isTrustedLocalWebSocketOrigin(preview, 'localhost:3000', 3000, configured), true);
+  assert.equal(isTrustedLocalWebSocketOrigin('https://example.com:8443', 'localhost:3000', 3000, configured), true);
+  assert.equal(isTrustedLocalWebSocketOrigin('https://example.com', 'localhost:3000', 3000, configured), false);
+  assert.equal(isTrustedLocalWebSocketOrigin('http://preview.example.com', 'localhost:3000', 3000, configured), false);
+  assert.equal(isTrustedLocalWebSocketOrigin('https://aistudio.google.com', cloudRunHost, 3000), false);
+  assert.equal(isTrustedLocalWebSocketOrigin('https://frame.usercontent.goog', 'localhost:3000', 3000), false);
 });
 
 test('rejects remote, mismatched, or missing WebSocket origins', () => {
@@ -231,7 +199,8 @@ test('isolates AI Studio preview origins by app-ID slug to block cross-tenant ap
   const myPreOrigin = 'https://ais-pre-ygvryykg6o5sy2sbhu3pbp-668176017916.europe-west1.run.app';
   const otherTenantOrigin = 'https://ais-dev-attacker999999999999-111111111111.europe-west1.run.app';
   assert.equal(isTrustedLocalWebSocketOrigin(`https://${myDevHost}`, myDevHost, 3000), true);
-  assert.equal(isTrustedLocalWebSocketOrigin(myPreOrigin, myDevHost, 3000), true);
+  assert.equal(isTrustedLocalWebSocketOrigin(myPreOrigin, myDevHost, 3000), false);
+  assert.equal(isTrustedLocalWebSocketOrigin(myPreOrigin, myDevHost, 3000, [myPreOrigin]), true);
   assert.equal(isTrustedLocalWebSocketOrigin(otherTenantOrigin, myDevHost, 3000), false);
 });
 
