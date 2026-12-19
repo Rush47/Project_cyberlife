@@ -45,6 +45,7 @@ function buildSanitizedKernelEnv(cwd: string): NodeJS.ProcessEnv {
   const clean: NodeJS.ProcessEnv = {};
   for (const [k, v] of Object.entries(process.env)) {
     if (v === undefined) continue;
+    if (/^(?:BASH_ENV|ENV|LD_.*|DYLD_.*|NODE_OPTIONS|PYTHONPATH|PYTHONHOME|SHELLOPTS|BASHOPTS|BASH_FUNC_.*)$/i.test(k)) continue;
     if (SECRET_ENV_NAME_PATTERN.test(k)) {
       clean[k] = '[PROTECTED_SERVER_SECRET]';
     } else {
@@ -52,7 +53,7 @@ function buildSanitizedKernelEnv(cwd: string): NodeJS.ProcessEnv {
     }
   }
   clean.PWD = cwd;
-  clean.PATH = `${clean.PATH ? `${clean.PATH}:` : ''}/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin`;
+  clean.PATH = '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin';
   clean.USER = 'root';
   clean.LOGNAME = 'root';
   clean.HOME = clean.HOME || '/root';
