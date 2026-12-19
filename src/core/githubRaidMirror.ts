@@ -13,8 +13,8 @@ function nextRaidEventId(prefix = 'raid'): string {
   return `${prefix}-${Date.now().toString(36)}-${raidEventSeq.toString(36)}`;
 }
 
-export const DEFAULT_GITHUB_OWNER = 'u6930438163-code';
-export const DEFAULT_GITHUB_REPO_NAME = 'Project_linux_client';
+export const DEFAULT_GITHUB_OWNER = 'Rush47';
+export const DEFAULT_GITHUB_REPO_NAME = 'Project_cyberlife';
 export const DEFAULT_GITHUB_BRANCH = 'main';
 export const DEFAULT_RAID_ARRAY = '/dev/md0' as const;
 export const DEFAULT_MIRROR_DIRECTORY = 'linux_shadow_si_vm/mitek_1_raid1_mirror';
@@ -224,13 +224,13 @@ export function createInitialGithubSyncState(
     branch: DEFAULT_GITHUB_BRANCH,
     remoteUrl: `https://github.com/${owner}/${repoName}.git`,
     syncMode: 'bidirectional',
-    autoSyncOnSystemSync: true,
+    autoSyncOnSystemSync: false,
     mirrorToMitek1OnSync: true,
     tokenConfiguredInSecrets: tokenConfigured,
     secretEnvVarName: 'GITHUB_TOKEN',
     authenticatedUser: tokenConfigured ? owner : null,
     localGitInitialized: true,
-    localGitDir: '/tmp/project_linux_client_git_repo.git',
+    localGitDir: '/tmp/project_cyberlife_git_repo.git',
     localHeadSha: 'a1c9f42',
     remoteHeadSha: tokenConfigured ? 'a1c9f42' : null,
     trackedFilesCount: 34,
@@ -244,7 +244,7 @@ export function createInitialGithubSyncState(
       {
         sha: 'a1c9f42',
         message:
-          'Sync: Linux_Shadow_SI_VM + Mitek_1 RAID-1 Mirror + Mapa Taktyczna UE 5.6 -> repozytorium Project_linux_client',
+          'Sync: Linux_Shadow_SI_VM + Mitek_1 RAID-1 Mirror + Mapa Taktyczna UE 5.6 -> repozytorium Project_cyberlife',
         author: 'Nikola Mitek (Shadow_SI) <u6930438163@gmail.com>',
         ts: nowIso,
         direction: 'bidirectional',
@@ -419,7 +419,7 @@ export function applyGithubConfigPatch(
     patch.owner !== undefined
       ? normalizeGithubOwner(patch.owner)
       : normalizeGithubOwner(current.owner);
-  if (!/^[a-zA-Z0-9-]+$/.test(owner)) {
+  if (owner.toLowerCase() !== DEFAULT_GITHUB_OWNER.toLowerCase()) {
     return {
       ok: false,
       error: 'Nazwa właściciela (owner) GitHub jest nieprawidłowa.',
@@ -428,7 +428,7 @@ export function applyGithubConfigPatch(
 
   const branch =
     patch.branch !== undefined ? patch.branch.trim() || 'main' : current.branch || 'main';
-  if (!/^[a-zA-Z0-9._/-]+$/.test(branch)) {
+  if (branch !== DEFAULT_GITHUB_BRANCH) {
     return {
       ok: false,
       error: 'Nazwa gałęzi (branch) Git jest nieprawidłowa.',
