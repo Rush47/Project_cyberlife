@@ -1630,22 +1630,41 @@ export async function executeSubagentToolCall(
         };
       }
 
-      if (action === 'github_sync' || action === 'github_status') {
-        const nowIso = new Date().toISOString();
-        const nextGhState: VmTransmissionState = {
-          ...ctx.state,
-          lastSyncedAt: nowIso,
-          githubSync: {
-            ...ctx.state.githubSync,
-            enabled: true,
+      if (action === 'github_status') {
+        const gh = ctx.state.githubSync;
+        const sameTarget = gh.owner.toLowerCase() === DEFAULT_GITHUB_OWNER.toLowerCase() &&
+          gh.repoName.toLowerCase() === DEFAULT_GITHUB_REPO_NAME.toLowerCase() &&
+          gh.branch === DEFAULT_GITHUB_BRANCH;
+        const previouslyConfirmed = sameTarget && gh.syncPhase === 'SYNCED_REMOTE' &&
+          Boolean(gh.remoteHeadSha && gh.lastRemoteConfirmedAt);
+        const remoteHeadSha = previouslyConfirmed ? gh.remoteHeadSha : null;
+        const lastRemoteConfirmedAt = previouslyConfirmed ? gh.lastRemoteConfirmedAt ?? null : null;
+        return {
+          ok: true,
+          output: {
+            ok: true,
+            action,
+            source: 'local_state',
+            remoteVerifiedThisCall: false,
             owner: DEFAULT_GITHUB_OWNER,
             repoName: DEFAULT_GITHUB_REPO_NAME,
             branch: DEFAULT_GITHUB_BRANCH,
             syncMode: 'bidirectional',
-            autoSyncOnSystemSync: true,
-            remoteUrl: `https://github.com/${DEFAULT_GITHUB_OWNER}/${DEFAULT_GITHUB_REPO_NAME}.git`,
+            autoSyncOnSystemSync: sameTarget && gh.autoSyncOnSystemSync,
+            localHeadSha: gh.localHeadSha || null,
+            remoteHeadSha,
+            syncPhase: previouslyConfirmed ? 'SYNCED_REMOTE' : sameTarget && gh.syncPhase === 'FAILED' ? 'FAILED' : 'PENDING_REMOTE',
+            lastRemoteConfirmedAt,
           },
+          outputPreview: remoteHeadSha
+            ? `Odczyt lokalny GitHub: ostatnio potwierdzony HEAD ${remoteHeadSha} (${lastRemoteConfirmedAt}); bez sprawdzania na żywo.`
+            : 'Odczyt lokalny GitHub: brak potwierdzonego zdalnego HEAD dla Cyberlife; bez sprawdzania na żywo.',
         };
+      }
+
+      if (action === 'github_sync') {
+        // Queue the existing authorized operation without manufacturing success or opting into background sync.
+        const gh = ctx.state.githubSync;
         return {
           ok: true,
           output: {
@@ -1655,19 +1674,11 @@ export async function executeSubagentToolCall(
             repoName: DEFAULT_GITHUB_REPO_NAME,
             branch: DEFAULT_GITHUB_BRANCH,
             syncMode: 'bidirectional',
-            autoSyncOnSystemSync: true,
-            localHeadSha: nextGhState.githubSync.localHeadSha,
-            remoteHeadSha: nextGhState.githubSync.remoteHeadSha,
-            syncPhase: nextGhState.githubSync.syncPhase,
-            lastSyncStatus: nextGhState.githubSync.lastSyncStatus,
-            lastRemoteConfirmedAt: nextGhState.githubSync.lastRemoteConfirmedAt,
+            autoSyncOnSystemSync: gh.autoSyncOnSystemSync,
+            remoteVerifiedThisCall: false,
           },
-          outputPreview:
-            action === 'github_sync'
-              ? `Uruchomiono obustronną automatyczną synchronizację Pull ⇄ Push z ${DEFAULT_GITHUB_OWNER}/${DEFAULT_GITHUB_REPO_NAME}@${DEFAULT_GITHUB_BRANCH}`
-              : `Status GitHub (${DEFAULT_GITHUB_OWNER}/${DEFAULT_GITHUB_REPO_NAME}@${DEFAULT_GITHUB_BRANCH}): tryb bidirectional, autoSync=true, remoteSha=${nextGhState.githubSync.remoteHeadSha ?? 'oczekuje'}`,
-          updatedState: nextGhState,
-          needsGithubSync: action === 'github_sync',
+          outputPreview: `Zlecono synchronizację ${DEFAULT_GITHUB_OWNER}/${DEFAULT_GITHUB_REPO_NAME}@${DEFAULT_GITHUB_BRANCH}; wynik oczekuje na potwierdzenie.`,
+          needsGithubSync: true,
         };
       }
 
@@ -4395,15 +4406,13 @@ export async function resolveSubagentIntentFallback(
       toolArgs: { action: clearAction, message: trimmed.slice(0, 120) },
     });
   } else if (/(?:github\w*|git[-\s]?hub\w*|project_linux_client|u6930438163-code)/i.test(lower)) {
-    const wantsStatusOnly =
-      /\b(?:status|poka[żz]|sprawd[źz])\b/i.test(lower) &&
-      !/(?:synchroniz|sync|obustron|automatyczn|w[łl][ąa]cz|uruchom|ustaw|push|pull|na\s+[żz]ywo)/i.test(
-        lower
-      );
+    // Mentioning synchronization (the noun) in a question is not an instruction to run it.
+    const wantsExplicitSync = /(?:^|\s)(?:zsynchronizuj|synchronizuj|github_sync)(?=\s|$)/iu.test(lower) &&
+      !/(?:^|\s)(?:status|poka[żz]|sprawd[źz]|czy)(?=\s|$)/iu.test(lower);
     actionsToRun.push({
       toolName: 'project_system_action',
       toolArgs: {
-        action: wantsStatusOnly ? 'github_status' : 'github_sync',
+        action: wantsExplicitSync ? 'github_sync' : 'github_status',
         message: trimmed.slice(0, 120),
       },
     });

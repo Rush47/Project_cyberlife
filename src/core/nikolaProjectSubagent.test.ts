@@ -27,6 +27,38 @@ function makeTempWorkspace(): string {
 }
 
 describe('Nikola AI Studio Project Subagent Tools & Security Boundaries', () => {
+  it('reports cached GitHub status without scheduling sync or changing the state', async () => {
+    const { resolveSubagentIntentFallback } = await import('./nikolaProjectSubagent.ts');
+    const ws = makeTempWorkspace();
+    try {
+      const initial = createInitialVmState();
+      const state = {
+        ...initial,
+        githubSync: { ...initial.githubSync, syncPhase: 'FAILED' as const, autoSyncOnSystemSync: false },
+      };
+      const ctx = { workspaceRoot: ws, state, getVllmEnv: () => ({}), getHyperspaceMcpEnv: () => ({}), getLucyMcpEnv: () => ({}) };
+      const before = structuredClone(state);
+      const direct = await executeSubagentToolCall('project_system_action', { action: 'github_status' }, ctx);
+      assert.equal(direct.ok, true);
+      assert.equal(direct.needsGithubSync, undefined);
+      assert.equal(direct.updatedState, undefined);
+      assert.match(direct.outputPreview, /brak potwierdzonego/);
+      const result = await resolveSubagentIntentFallback('Sprawdź status synchronizacji GitHub', ctx);
+      assert.ok(result.ok);
+      assert.ok(!result.needsGithubSync);
+      assert.deepEqual(result.updatedState, before);
+      const confirmed = { ...state, githubSync: {
+        ...state.githubSync, syncPhase: 'SYNCED_REMOTE' as const,
+        remoteHeadSha: 'deadbee', lastRemoteConfirmedAt: '2026-12-19T17:00:00.000Z',
+      } };
+      const cached = await executeSubagentToolCall('project_system_action', { action: 'github_status' }, { ...ctx, state: confirmed });
+      assert.match(cached.outputPreview, /deadbee.*bez sprawdzania na żywo/);
+      const other = { ...confirmed, githubSync: { ...confirmed.githubSync, branch: 'old-branch' } };
+      const mismatch = await executeSubagentToolCall('project_system_action', { action: 'github_status' }, { ...ctx, state: other });
+      assert.match(mismatch.outputPreview, /brak potwierdzonego/);
+    } finally { fs.rmSync(ws, { recursive: true, force: true }); }
+  });
+
   it('blocks path traversal and sensitive files (.env, keys, .git, node_modules)', () => {
     const ws = makeTempWorkspace();
     try {
@@ -1246,16 +1278,16 @@ describe('Nikola AI Studio Project Subagent Tools & Security Boundaries', () => 
       assert.equal(clearFallback.updatedState.chatMessages.length, 0);
 
       const ghFallback = await resolveSubagentIntentFallback(
-        'Synchronizuj obustronnie z githubem u6930438163-code/Project_linux_client automatycznie na żywo',
+        'Synchronizuj obustronnie z githubem Rush47/Project_cyberlife',
         ctx
       );
       assert.equal(ghFallback.matched, true);
       assert.equal(ghFallback.ok, true);
       assert.equal(ghFallback.needsGithubSync, true);
-      assert.equal(ghFallback.updatedState.githubSync.owner, 'u6930438163-code');
-      assert.equal(ghFallback.updatedState.githubSync.repoName, 'Project_linux_client');
+      assert.equal(ghFallback.updatedState.githubSync.owner, 'Rush47');
+      assert.equal(ghFallback.updatedState.githubSync.repoName, 'Project_cyberlife');
       assert.equal(ghFallback.updatedState.githubSync.syncMode, 'bidirectional');
-      assert.equal(ghFallback.updatedState.githubSync.autoSyncOnSystemSync, true);
+      assert.strictEqual(ghFallback.updatedState, ctx.state);
     } finally {
       fs.rmSync(ws, { recursive: true, force: true });
     }
